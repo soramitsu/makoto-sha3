@@ -1,0 +1,41 @@
+/// Fixed digest or extendable-output function. Each variant fixes its own rate and suffix.
+pub enum Algorithm {
+    Sha3_224,
+    Sha3_256,
+    Sha3_384,
+    Sha3_512,
+    Keccak256,
+    Shake128,
+    Shake256,
+}
+
+/// Absorbing sponge. Construct with new and append byte strings with update.
+pub struct Hasher {
+    algorithm: Algorithm,
+    lanes: [u64; 25],
+    offset: usize,
+}
+
+/// An independent view of the completed message for successive SHAKE reads.
+#[derive(Copy)]
+pub struct Reader {
+    lanes: [u64; 25],
+    rate: usize,
+    offset: usize,
+}
+
+pub fn new(algorithm: Algorithm) -> Hasher;
+
+pub fn update(ctx: &mut Hasher, data: &[u8]);
+
+/// Begin a SHAKE stream. Fixed-size algorithms return None.
+pub fn reader(ctx: &Hasher) -> Option<Reader>;
+
+pub fn read(stream: &mut Reader, out: &mut [u8]);
+
+/// Read the digest or SHAKE prefix. Fixed-size algorithms require an exact output length.
+pub fn finalize(ctx: &Hasher, out: &mut [u8]) -> bool
+    ensures !result ==> out == old(out);
+
+pub fn digest(algorithm: Algorithm, data: &[u8], out: &mut [u8]) -> bool
+    ensures !result ==> out == old(out);
