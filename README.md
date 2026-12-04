@@ -1,6 +1,6 @@
 # SHA-3, Keccak and SHAKE
 
-SHA3-224/256/384/512, Keccak-256 and streaming SHAKE128/256.
+SHA3-224/256/384/512, Keccak-256 and streaming SHAKE128/256. Use `update_range` to absorb a field in a larger buffer. It returns false and preserves the sponge when the supplied range is invalid.
 
 ## Modules
 

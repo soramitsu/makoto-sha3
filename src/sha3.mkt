@@ -29,13 +29,21 @@ pub fn new(algorithm: Algorithm) -> Hasher {
 }
 
 pub fn update(ctx: &mut Hasher, data: &[u8]) {
+    let added = update_range(&mut ctx, &data, 0, data.len());
+    assert added;
+}
+
+pub fn update_range(ctx: &mut Hasher, data: &[u8], start: usize, end: usize) -> bool {
+    if start > end || end > data.len() {
+        return false;
+    }
     let block = rate(ctx.algorithm);
     let mut lanes = ctx.lanes;
     let mut pos = ctx.offset;
-    let mut i: usize = 0;
-    while i < data.len()
-        invariant i <= data.len() && pos < block
-        decreases data.len() - i
+    let mut i = start;
+    while i < end
+        invariant i <= end && pos < block
+        decreases end - i
     {
         xor_byte(&mut lanes, pos, data[i]);
         pos += 1;
@@ -47,6 +55,7 @@ pub fn update(ctx: &mut Hasher, data: &[u8]) {
     }
     ctx.lanes = lanes;
     ctx.offset = pos;
+    true
 }
 
 fn finish(ctx: &Hasher) -> Reader {
@@ -450,4 +459,28 @@ fn wrong_width_does_not_write() {
     let ok = finalize(&ctx, &mut out);
     let stream = reader(&ctx);
     assert !ok && out == before && stream == None;
+}
+
+#[test]
+fn ranges_reproduce_whole_updates_across_rate_boundaries() {
+    let mut bytes = [0u8; 277];
+    let mut i: usize = 0;
+    while i < bytes.len()
+        decreases bytes.len() - i
+    {
+        bytes[i] = (i * 23) as% u8;
+        i += 1;
+    }
+    let mut expected = [0u8; 32];
+    let known = digest(Algorithm::Sha3_256, &bytes, &mut expected);
+    let mut state = new(Algorithm::Sha3_256);
+    let a = update_range(&mut state, &bytes, 0, 135);
+    let b = update_range(&mut state, &bytes, 135, 135);
+    let wrong = update_range(&mut state, &bytes, 135, 134);
+    let outside = update_range(&mut state, &bytes, 0, 278);
+    let c = update_range(&mut state, &bytes, 135, 273);
+    let d = update_range(&mut state, &bytes, 273, 277);
+    let mut actual = [0u8; 32];
+    let got = finalize(&state, &mut actual);
+    assert known && a && b && !wrong && !outside && c && d && got && actual == expected;
 }

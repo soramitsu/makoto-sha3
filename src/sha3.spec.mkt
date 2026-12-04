@@ -28,6 +28,10 @@ pub fn new(algorithm: Algorithm) -> Hasher;
 
 pub fn update(ctx: &mut Hasher, data: &[u8]);
 
+/// Absorb exactly [start, end). An invalid range leaves the sponge unchanged.
+pub fn update_range(ctx: &mut Hasher, data: &[u8], start: usize, end: usize) -> bool
+    ensures !result ==> ctx == old(ctx);
+
 /// Begin a SHAKE stream. Fixed-size algorithms return None.
 pub fn reader(ctx: &Hasher) -> Option<Reader>;
 
