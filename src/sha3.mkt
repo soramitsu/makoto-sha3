@@ -45,13 +45,27 @@ pub fn update_range(ctx: &mut Hasher, data: &[u8], start: usize, end: usize) -> 
         invariant i <= end && pos < block
         decreases end - i
     {
-        xor_byte(&mut lanes, pos, data[i]);
-        pos += 1;
+        if pos % 8 == 0 && end - i >= 8 {
+            let word = (data[i] as u64)
+                | ((data[i + 1] as u64) << 8)
+                | ((data[i + 2] as u64) << 16)
+                | ((data[i + 3] as u64) << 24)
+                | ((data[i + 4] as u64) << 32)
+                | ((data[i + 5] as u64) << 40)
+                | ((data[i + 6] as u64) << 48)
+                | ((data[i + 7] as u64) << 56);
+            lanes[pos / 8] ^= word;
+            pos += 8;
+            i += 8;
+        } else {
+            xor_byte(&mut lanes, pos, data[i]);
+            pos += 1;
+            i += 1;
+        }
         if pos == block {
             keccak::f1600(&mut lanes);
             pos = 0;
         }
-        i += 1;
     }
     ctx.lanes = lanes;
     ctx.offset = pos;
@@ -107,7 +121,64 @@ pub fn finalize(ctx: &Hasher, out: &mut [u8]) -> bool {
     true
 }
 
+/// Direct one-shot sponge for the two fixed-width 256-bit digests.
+fn digest256(data: &[u8], suffix: u8, out: &mut [u8]) -> bool {
+    if out.len() != 32 {
+        return false;
+    }
+    let mut lanes = [0u64; 25];
+    let mut at: usize = 0;
+    let mut pos: usize = 0;
+    while data.len() - at >= 8
+        decreases data.len() - at
+    {
+        let word = (data[at] as u64)
+            | ((data[at + 1] as u64) << 8)
+            | ((data[at + 2] as u64) << 16)
+            | ((data[at + 3] as u64) << 24)
+            | ((data[at + 4] as u64) << 32)
+            | ((data[at + 5] as u64) << 40)
+            | ((data[at + 6] as u64) << 48)
+            | ((data[at + 7] as u64) << 56);
+        lanes[pos] ^= word;
+        at += 8;
+        pos += 1;
+        if pos == 17 {
+            keccak::f1600(&mut lanes);
+            pos = 0;
+        }
+    }
+    let mut tail = pos * 8;
+    while at < data.len()
+        decreases data.len() - at
+    {
+        xor_byte(&mut lanes, tail, data[at]);
+        tail += 1;
+        at += 1;
+    }
+    xor_byte(&mut lanes, tail, suffix);
+    lanes[16] ^= 0x8000000000000000u64;
+    keccak::f1600(&mut lanes);
+    let mut i: usize = 0;
+    while i < 32
+        decreases 32 - i
+    {
+        out[i] = (lanes[i / 8] >> ((i % 8 * 8) as u32)) as% u8;
+        i += 1;
+    }
+    true
+}
+
 pub fn digest(algorithm: Algorithm, data: &[u8], out: &mut [u8]) -> bool {
+    match algorithm {
+        Algorithm::Sha3_256 => {
+            return digest256(&data, 6, &mut out);
+        },
+        Algorithm::Keccak256 => {
+            return digest256(&data, 1, &mut out);
+        },
+        _ => {},
+    }
     let mut ctx = new(algorithm);
     update(&mut ctx, &data);
     finalize(&ctx, &mut out)
